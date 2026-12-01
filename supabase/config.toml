@@ -1,1 +1,14 @@
 project_id = "qxziabldmmhlugyvssyi"
+
+# Funções que autenticam por conta própria (o gateway não exige JWT de usuário):
+# - process-document-ocr: modo fila exige x-cron-secret (Vault); modo usuário valida o JWT no código.
+# - public-document-share: o token do link é a credencial.
+# - google-oauth-callback: o state do OAuth é a credencial.
+[functions.process-document-ocr]
+verify_jwt = false
+
+[functions.public-document-share]
+verify_jwt = false
+
+[functions.google-oauth-callback]
+verify_jwt = false

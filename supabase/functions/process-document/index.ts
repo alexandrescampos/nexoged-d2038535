@@ -9,6 +9,14 @@ const corsHeaders = {
 
 const MAX_IMAGE_DIMENSION = 2000;
 const IMAGE_QUALITY = 80;
+const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
+const MAX_VERSION_AGE_MS = 15 * 60 * 1000;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function jsonError(message: string, status: number) {
+  return new Response(JSON.stringify({ error: message }),
+    { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status })
+}
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -18,9 +26,23 @@ serve(async (req) => {
   try {
     const { documentId, versionNumber } = await req.json()
 
-    if (!documentId || !versionNumber) {
-      throw new Error('Missing documentId or versionNumber')
+    if (typeof documentId !== 'string' || !UUID_RE.test(documentId) || !Number.isInteger(versionNumber)) {
+      return jsonError('documentId/versionNumber inválidos', 400)
     }
+
+    // GED-NSQ-007: exige usuário autenticado que enxergue o documento pela RLS.
+    const authHeader = req.headers.get('Authorization') ?? ''
+    if (!authHeader.startsWith('Bearer ')) return jsonError('Não autenticado.', 401)
+    const userClient = createClient(
+      Deno.env.get('SUPABASE_URL') ?? '',
+      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
+      { global: { headers: { Authorization: authHeader } }, auth: { persistSession: false } }
+    )
+    const { data: { user } } = await userClient.auth.getUser(authHeader.slice(7))
+    if (!user) return jsonError('Sessão inválida ou expirada.', 401)
+    const { data: visibleDoc } = await userClient
+      .from('ged_documents').select('id').eq('id', documentId).maybeSingle()
+    if (!visibleDoc) return jsonError('Documento não encontrado.', 404)
 
     const supabase = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
@@ -37,6 +59,14 @@ serve(async (req) => {
 
     if (vError || !version) throw new Error('Version not found')
 
+    // Só comprime a versão recém-enviada pelo próprio usuário, uma única vez:
+    // impede recompressões repetidas (perda de qualidade) disparadas por terceiros.
+    const ageMs = Date.now() - new Date(version.created_at).getTime()
+    if (version.created_by !== user.id || ageMs > MAX_VERSION_AGE_MS || version.status === 'ASSINADA') {
+      return new Response(JSON.stringify({ message: 'Nada a processar', compressed: false }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    }
+
     // 2. Download file from storage
     const { data: fileBlob, error: dError } = await supabase.storage
       .from('ged_files')
@@ -46,7 +76,11 @@ serve(async (req) => {
 
     const mimeType = version.mime_type
     const originalSize = fileBlob.size
-    console.log(`Processing ${version.file_name} (${mimeType}) - Size: ${originalSize} bytes`)
+
+    if (originalSize > MAX_IMAGE_BYTES && mimeType.startsWith('image/')) {
+      return new Response(JSON.stringify({ message: 'Arquivo grande demais para compressão', compressed: false }),
+        { headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    }
 
     let processedBuffer: Uint8Array = new Uint8Array(await fileBlob.arrayBuffer())
     let hasChanged = false
@@ -73,7 +107,7 @@ serve(async (req) => {
           hasChanged = true;
         }
       } catch (imgError) {
-        console.warn('Image processing failed, skipping compression:', imgError.message);
+        console.warn('Image processing failed, skipping compression:', (imgError as Error)?.message);
       }
     }
 
@@ -109,10 +143,7 @@ serve(async (req) => {
     )
 
   } catch (error) {
-    console.error('Error:', error.message)
-    return new Response(
-      JSON.stringify({ error: error.message }),
-      { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 400 }
-    )
+    console.error('process-document:', (error as Error)?.message)
+    return jsonError('Não foi possível processar o documento.', 500)
   }
 })

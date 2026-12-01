@@ -1,91 +1,89 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+// Redefinição de senha de usuário por administrador.
+// GED-NSQ-002: exige JWT; super_admin redefine qualquer usuário; org_admin só usuários
+// da própria organização e nunca um super_admin.
+import { adminClient, corsHeaders, handleError, HttpError, json, requireCaller, UUID_RE } from "../_shared/auth.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
-
-serve(async (req) => {
-  if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+function translateAuthError(error: { code?: string; message?: string }): { message: string; status: number } {
+  const code = error.code || "";
+  const msg = error.message?.toLowerCase() || "";
+  if (code === "weak_password" || msg.includes("weak")) {
+    return {
+      message: "Esta senha foi encontrada em vazamentos públicos de dados e não pode ser usada. Escolha uma senha diferente e mais original.",
+      status: 400,
+    };
   }
+  if (msg.includes("user not found")) return { message: "Usuário não encontrado no sistema.", status: 404 };
+  return { message: "Não foi possível redefinir a senha. Tente novamente em alguns minutos.", status: 500 };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return json({ error: "Método não permitido." }, 405);
 
   try {
-    const supabaseAdmin = createClient(
-      Deno.env.get("SUPABASE_URL") ?? "",
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
-      {
-        auth: {
-          autoRefreshToken: false,
-          persistSession: false,
-        },
-      }
-    );
-
-    const { userId, newPassword, mustResetOnLogin } = await req.json();
-
-    if (!userId || !newPassword) {
-      return new Response(JSON.stringify({ error: "UserId and newPassword are required" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+    const admin = adminClient();
+    const caller = await requireCaller(req, admin);
+    if (!caller.isSuperAdmin && !caller.isOrgAdmin) {
+      throw new HttpError(403, "Apenas administradores podem redefinir senhas.");
     }
 
-    console.log(`Resetting password for user: ${userId}`);
+    const body = await req.json().catch(() => ({}));
+    const userId = typeof body.userId === "string" ? body.userId : "";
+    const newPassword = typeof body.newPassword === "string" ? body.newPassword : "";
+    const mustResetOnLogin = body.mustResetOnLogin === true;
 
-    // Update user password using admin API
-    const { data, error } = await supabaseAdmin.auth.admin.updateUserById(userId, {
+    if (!UUID_RE.test(userId)) throw new HttpError(400, "Usuário inválido.");
+    if (newPassword.length < 8 || newPassword.length > 128) {
+      throw new HttpError(400, "A senha deve ter entre 8 e 128 caracteres.");
+    }
+
+    if (!caller.isSuperAdmin) {
+      const { data: target } = await admin
+        .from("profiles")
+        .select("organization_id")
+        .eq("id", userId)
+        .maybeSingle();
+      if (!target || target.organization_id !== caller.orgId) {
+        throw new HttpError(404, "Usuário não encontrado no sistema.");
+      }
+      const { data: targetSuper } = await admin
+        .from("user_roles")
+        .select("id")
+        .eq("user_id", userId)
+        .eq("role", "super_admin")
+        .limit(1);
+      if (targetSuper && targetSuper.length > 0) {
+        throw new HttpError(403, "Sem permissão para redefinir a senha deste usuário.");
+      }
+    }
+
+    const { error } = await admin.auth.admin.updateUserById(userId, {
       password: newPassword,
-      user_metadata: { must_reset_password: mustResetOnLogin }
+      user_metadata: { must_reset_password: mustResetOnLogin },
     });
-
     if (error) {
-      console.error("Auth update error:", error);
-      const errorCode = (error as any).code || "";
-      const errorMessage = error.message?.toLowerCase() || "";
-      
-      let friendly = error.message;
-      let statusCode = 400;
-
-      if (errorCode === "weak_password" || errorMessage.includes("weak")) {
-        friendly = "Esta senha foi encontrada em vazamentos públicos de dados e não pode ser usada. Escolha uma senha diferente e mais original.";
-      } else if (errorCode === "session_not_found" || errorMessage.includes("expired") || errorMessage.includes("invalid token")) {
-        friendly = "Sua sessão ou token expirou. Por favor, faça login novamente.";
-        statusCode = 401;
-      } else if (errorMessage.includes("user not found")) {
-        friendly = "Usuário não encontrado no sistema.";
-        statusCode = 404;
-      } else if (errorMessage.includes("unexpected error")) {
-        friendly = "Ocorreu um erro inesperado. Tente novamente em alguns minutos.";
-        statusCode = 500;
-      }
-
-      return new Response(JSON.stringify({ error: friendly, code: errorCode }), {
-        status: statusCode,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      console.error("reset-org-user-password updateUserById:", error.code ?? error.message);
+      const t = translateAuthError(error as { code?: string; message?: string });
+      return json({ error: t.message, code: (error as { code?: string }).code ?? "" }, t.status);
     }
 
-    // Also update the profile if needed
-    const { error: profileError } = await supabaseAdmin
+    const { error: profileError } = await admin
       .from("profiles")
       .update({ must_reset_password: mustResetOnLogin })
       .eq("id", userId);
+    if (profileError) console.error("reset-org-user-password profile:", profileError.code);
 
-    if (profileError) {
-      console.error("Error updating profile must_reset_password:", profileError);
-    }
+    await admin.from("user_audit_log").insert({
+      organization_id: caller.isSuperAdmin ? null : caller.orgId,
+      target_user_id: userId,
+      performed_by: caller.userId,
+      action: "password_reset_by_admin",
+      details: { must_reset_on_login: mustResetOnLogin },
+      source: "reset-org-user-password",
+    }).then(({ error: e }) => e && console.error("reset-org-user-password audit:", e.code));
 
-    return new Response(JSON.stringify({ message: "Senha redefinida com sucesso", user: data.user }), {
-      status: 200,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
-  } catch (error: any) {
-    console.error("Unexpected error:", error);
-    return new Response(JSON.stringify({ error: error.message }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return json({ message: "Senha redefinida com sucesso" });
+  } catch (e) {
+    return handleError(e, "reset-org-user-password");
   }
 });

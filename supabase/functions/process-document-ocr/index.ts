@@ -6,7 +6,7 @@ import { resolveFileType, isAllowedByWhitelist, CANONICAL_MIMES } from "./mime-r
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-secret",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
@@ -19,6 +19,42 @@ function admin() {
 }
 
 const DEFAULT_ALLOWED_MIMES = CANONICAL_MIMES;
+const MAX_OCR_IMAGE_BYTES = 15 * 1024 * 1024;
+
+/** Comparação em tempo constante para o segredo do cron. */
+function safeEqual(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+/** Só o pg_cron (trigger_ocr_queue) conhece o segredo, guardado no Vault. */
+async function isCronCall(req: Request): Promise<boolean> {
+  const provided = req.headers.get("x-cron-secret") ?? "";
+  if (!provided) return false;
+  const { data, error } = await admin().rpc("ocr_cron_secret");
+  if (error || typeof data !== "string") {
+    console.error("ocr_cron_secret indisponível:", error?.code);
+    return false;
+  }
+  return safeEqual(provided, data);
+}
+
+/** Chamada de usuário: JWT válido e documento visível para ele pela RLS. */
+async function callerCanSeeDocument(req: Request, documentId: string): Promise<boolean> {
+  const auth = req.headers.get("Authorization") ?? "";
+  if (!auth.startsWith("Bearer ")) return false;
+  const userClient = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_ANON_KEY") ?? "", {
+    auth: { persistSession: false },
+    global: { headers: { Authorization: auth } },
+  });
+  const { data: { user } } = await userClient.auth.getUser(auth.slice(7));
+  if (!user) return false;
+  const { data } = await userClient.from("ged_documents").select("id").eq("id", documentId).maybeSingle();
+  return !!data;
+}
+
 
 async function getAllowedMimes(supa: any): Promise<string[]> {
   try {
@@ -140,6 +176,10 @@ async function extractImageWithOCR(buffer: ArrayBuffer, mime: string): Promise<s
     return ["[OCR de imagem indisponível: LOVABLE_API_KEY não configurada]"];
   }
   try {
+    // Limite de custo/memória no envio ao gateway de IA (GED-NSQ-007).
+    if (buffer.byteLength > MAX_OCR_IMAGE_BYTES) {
+      return ["[OCR de imagem ignorado: arquivo acima de 15 MB]"];
+    }
     // Convert to base64
     const bytes = new Uint8Array(buffer);
     let binary = "";
@@ -198,7 +238,9 @@ async function processDocument(documentId: string, versionId: string | null) {
 
   let version: any;
   if (versionId) {
-    const { data } = await supa.from("ged_document_versions").select("*").eq("id", versionId).maybeSingle();
+    // GED-NSQ-007: a versão precisa pertencer ao documento informado.
+    const { data } = await supa.from("ged_document_versions").select("*")
+      .eq("id", versionId).eq("document_id", documentId).maybeSingle();
     version = data;
   } else {
     const { data } = await supa.from("ged_document_versions").select("*")
@@ -360,8 +402,13 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const { documentId, versionId, processQueue } = body;
 
-    // Modo: processar fila (pg_cron pode chamar com processQueue=true)
+    // Modo: processar fila — exclusivo do pg_cron (segredo do Vault)
     if (processQueue) {
+      if (!(await isCronCall(req))) {
+        return new Response(JSON.stringify({ error: "Não autorizado." }), {
+          status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
       const supa = admin();
       const { data: items } = await supa.from("documento_ocr_fila")
         .select("documento_id, versao_id")
@@ -382,9 +429,16 @@ Deno.serve(async (req) => {
       });
     }
 
-    if (!documentId) {
-      return new Response(JSON.stringify({ error: "documentId é obrigatório" }), {
+    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (typeof documentId !== "string" || !UUID_RE.test(documentId) ||
+        (versionId != null && (typeof versionId !== "string" || !UUID_RE.test(versionId)))) {
+      return new Response(JSON.stringify({ error: "documentId/versionId inválidos" }), {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    if (!(await callerCanSeeDocument(req, documentId))) {
+      return new Response(JSON.stringify({ error: "Documento não encontrado." }), {
+        status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
@@ -394,7 +448,8 @@ Deno.serve(async (req) => {
       status: result.ok ? 200 : 500,
     });
   } catch (e: any) {
-    return new Response(JSON.stringify({ error: String(e?.message || e) }), {
+    console.error("process-document-ocr:", e);
+    return new Response(JSON.stringify({ error: "Erro interno no OCR." }), {
       status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
