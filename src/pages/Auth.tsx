@@ -10,7 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { useToast } from "@/hooks/use-toast";
-import { Loader2, Clock, FileText } from "lucide-react";
+import { Loader2, FileText, ArrowLeft, MailCheck } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
 import { TermsDialog } from "@/components/TermsDialog";
 
 const loginSchema = z.object({
@@ -20,11 +21,20 @@ const loginSchema = z.object({
 
 type LoginForm = z.infer<typeof loginSchema>;
 
+const forgotSchema = z.object({
+  email: z.string().trim().email("Email inválido"),
+});
+
+type ForgotForm = z.infer<typeof forgotSchema>;
+
 export default function Auth() {
   const [isLoading, setIsLoading] = useState(false);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [showTermsDialog, setShowTermsDialog] = useState(false);
   const [showPrivacyDialog, setShowPrivacyDialog] = useState(false);
+  const [mode, setMode] = useState<"login" | "forgot">("login");
+  const [isSendingReset, setIsSendingReset] = useState(false);
+  const [resetSentTo, setResetSentTo] = useState<string | null>(null);
   const { signIn, user, roles, profile, isLoading: authLoading } = useAuth();
   const { data: systemSettings, isLoading: settingsLoading } = useSystemSettings();
   const navigate = useNavigate();
@@ -57,6 +67,42 @@ export default function Auth() {
     resolver: zodResolver(loginSchema),
     defaultValues: { email: "", password: "" },
   });
+
+  const forgotForm = useForm<ForgotForm>({
+    resolver: zodResolver(forgotSchema),
+    defaultValues: { email: "" },
+  });
+
+  const openForgot = () => {
+    forgotForm.reset({ email: loginForm.getValues("email") });
+    setResetSentTo(null);
+    setMode("forgot");
+  };
+
+  const backToLogin = () => {
+    setResetSentTo(null);
+    setMode("login");
+  };
+
+  // Mensagem sempre neutra: não revela se o e-mail está cadastrado.
+  const onForgot = async (data: ForgotForm) => {
+    setIsSendingReset(true);
+    const { error } = await supabase.auth.resetPasswordForEmail(data.email, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    setIsSendingReset(false);
+
+    if (error && (error.status === 429 || /rate limit/i.test(error.message))) {
+      toast({
+        variant: "destructive",
+        title: "Muitas solicitações",
+        description: "Aguarde alguns minutos antes de pedir um novo link.",
+      });
+      return;
+    }
+    if (error) console.error("resetPasswordForEmail:", error.status);
+    setResetSentTo(data.email);
+  };
 
   // Redirect based on role after login
   useEffect(() => {
@@ -149,52 +195,120 @@ export default function Auth() {
         </div>
 
         <Card className="border-border shadow-lg">
-          <CardHeader className="space-y-1">
-            <CardTitle className="text-2xl text-center">Acesse sua conta</CardTitle>
-            <CardDescription className="text-center">Nexo GED - Gestão Inteligente</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Form {...loginForm}>
-              <form onSubmit={loginForm.handleSubmit(onLogin)} className="space-y-4">
-                <FormField
-                  control={loginForm.control}
-                  name="email"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Email</FormLabel>
-                      <FormControl>
-                        <Input placeholder="seu@email.com" type="email" {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={loginForm.control}
-                  name="password"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Senha</FormLabel>
-                      <FormControl>
-                        <Input placeholder="••••••••" type="password" {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <Button type="submit" className="w-full" disabled={isLoading}>
-                  {isLoading ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Autenticando...
-                    </>
-                  ) : (
-                    "Acessar Nexo GED"
-                  )}
+          {mode === "login" ? (
+            <>
+              <CardHeader className="space-y-1">
+                <CardTitle className="text-2xl text-center">Acesse sua conta</CardTitle>
+                <CardDescription className="text-center">Nexo GED - Gestão Inteligente</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Form {...loginForm}>
+                  <form onSubmit={loginForm.handleSubmit(onLogin)} className="space-y-4">
+                    <FormField
+                      control={loginForm.control}
+                      name="email"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Email</FormLabel>
+                          <FormControl>
+                            <Input placeholder="seu@email.com" type="email" autoComplete="username" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={loginForm.control}
+                      name="password"
+                      render={({ field }) => (
+                        <FormItem>
+                          <div className="flex items-center justify-between">
+                            <FormLabel>Senha</FormLabel>
+                            <button
+                              type="button"
+                              onClick={openForgot}
+                              className="text-sm text-primary hover:underline"
+                            >
+                              Esqueci minha senha
+                            </button>
+                          </div>
+                          <FormControl>
+                            <Input placeholder="••••••••" type="password" autoComplete="current-password" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <Button type="submit" className="w-full" disabled={isLoading}>
+                      {isLoading ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Autenticando...
+                        </>
+                      ) : (
+                        "Acessar Nexo GED"
+                      )}
+                    </Button>
+                  </form>
+                </Form>
+              </CardContent>
+            </>
+          ) : (
+            <>
+              <CardHeader className="space-y-1">
+                <CardTitle className="text-2xl text-center">Recuperar senha</CardTitle>
+                <CardDescription className="text-center">
+                  Informe seu e-mail para receber um link de redefinição.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {resetSentTo ? (
+                  <div className="flex flex-col items-center gap-3 text-center" role="status">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
+                      <MailCheck className="h-6 w-6 text-primary" />
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      Se <span className="font-medium text-foreground break-all">{resetSentTo}</span> estiver
+                      cadastrado, você receberá em instantes um e-mail com o link para criar uma nova senha.
+                      Verifique também a caixa de spam.
+                    </p>
+                  </div>
+                ) : (
+                  <Form {...forgotForm}>
+                    <form onSubmit={forgotForm.handleSubmit(onForgot)} className="space-y-4">
+                      <FormField
+                        control={forgotForm.control}
+                        name="email"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>Email</FormLabel>
+                            <FormControl>
+                              <Input placeholder="seu@email.com" type="email" autoComplete="email" autoFocus {...field} />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <Button type="submit" className="w-full" disabled={isSendingReset}>
+                        {isSendingReset ? (
+                          <>
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            Enviando...
+                          </>
+                        ) : (
+                          "Enviar link de redefinição"
+                        )}
+                      </Button>
+                    </form>
+                  </Form>
+                )}
+                <Button type="button" variant="ghost" className="w-full" onClick={backToLogin}>
+                  <ArrowLeft className="mr-2 h-4 w-4" />
+                  Voltar para o login
                 </Button>
-              </form>
-            </Form>
-          </CardContent>
+              </CardContent>
+            </>
+          )}
         </Card>
 
         <div className="text-center mt-6 space-y-2">

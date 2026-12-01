@@ -23,9 +23,14 @@ const resetPasswordSchema = z.object({
 
 type ResetPasswordForm = z.infer<typeof resetPasswordSchema>;
 
+/** O Supabase devolve error=... na URL quando o link expirou ou já foi usado. */
+function linkExpired(): boolean {
+  return /error=|error_code=/.test(window.location.hash + window.location.search);
+}
+
 export default function ResetPassword() {
   const [isLoading, setIsLoading] = useState(false);
-  const { user, roles, profile, clearMustResetPassword } = useAuth();
+  const { user, roles, profile, clearMustResetPassword, isLoading: authLoading } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
 
@@ -104,6 +109,40 @@ export default function ResetPassword() {
       setIsLoading(false);
     }
   };
+
+  // Chegada pelo link do e-mail: o Supabase troca o token da URL por sessão; aguarda.
+  const arrivedFromLink = /type=recovery|access_token=|code=/.test(window.location.hash + window.location.search);
+  if (authLoading || (!user && arrivedFromLink && !linkExpired())) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background p-4">
+        <Card className="w-full max-w-md">
+          <CardHeader className="text-center">
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
+              <KeyRound className="h-6 w-6 text-destructive" />
+            </div>
+            <CardTitle className="text-2xl">Link inválido ou expirado</CardTitle>
+            <CardDescription>
+              Este link de redefinição de senha não é mais válido. Solicite um novo na tela de login,
+              em “Esqueci minha senha”.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button className="w-full" onClick={() => navigate("/auth")}>
+              Ir para o login
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-background p-4">
