@@ -3006,6 +3006,19 @@ export type Database = {
     }
     Functions: {
       _app_enc_key: { Args: Record<PropertyKey, never>; Returns: string }
+      _ged_assert_approval_step: {
+        Args: { p_etapa_id: string }
+        Returns: undefined
+      }
+      _ged_assert_doc: {
+        Args: { p_document_id: string; p_level?: string }
+        Returns: undefined
+      }
+      _ged_assert_signer: {
+        Args: { p_assinatura_id: string }
+        Returns: undefined
+      }
+      _ged_is_backend: { Args: Record<PropertyKey, never>; Returns: boolean }
       apply_document_type_policy: {
         Args: { p_document_id: string }
         Returns: Json
@@ -3240,6 +3253,7 @@ export type Database = {
       }
       normalize_name: { Args: { input: string }; Returns: string }
       normalize_text: { Args: { input_text: string }; Returns: string }
+      ocr_cron_secret: { Args: Record<PropertyKey, never>; Returns: string }
       ocr_dashboard_stats: { Args: { p_org_id: string }; Returns: Json }
       org_has_active_gdrive: { Args: { p_org_id: string }; Returns: boolean }
       record_password_change: {
