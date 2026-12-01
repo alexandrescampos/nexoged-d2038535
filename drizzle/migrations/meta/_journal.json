@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796155893680,
+      "tag": "0000_harden_search_path_and_policies",
+      "breakpoints": true
+    }
+  ]
+}
