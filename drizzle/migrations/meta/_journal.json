@@ -15,6 +15,13 @@
       "when": 1796158828549,
       "tag": "0001_nsq001_s1_rpcs_autorizacao",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796159528795,
+      "tag": "0002_otimiza_fila_ocr",
+      "breakpoints": true
     }
   ]
 }
