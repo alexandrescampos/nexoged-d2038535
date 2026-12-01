@@ -32,7 +32,7 @@ for (const m of tablesBlock.matchAll(/^      (\w+): \{\n        Row: \{\n([\s\S]
     else if (/\bJson\b/.test(ts)) t = "jsonb";
     else if (/string\[\]/.test(ts)) t = "text[]";
     else if (name === "id" || name.endsWith("_id") || name === "created_by" || name === "owner_id" || name === "approved_by") t = "uuid";
-    else if (name.endsWith("_at") || name.endsWith("_em")) t = "timestamptz";
+    else if (name.endsWith("_at") || name.endsWith("_em") || name === "agendado_para") t = "timestamptz";
     if (ts.includes("[]") && en) t += "[]";
     cols.push(`"${name}" ${t}`);
   }

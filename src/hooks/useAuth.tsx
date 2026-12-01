@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Profile, AppRole, Organization, AuthState } from "@/types/auth";
 import { isPasswordExpired } from "@/utils/password-validation";
+import { clearSignedUrlCache } from "@/lib/storageCache";
 
 interface AuthContextType extends AuthState {
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
@@ -191,6 +192,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       
       // Clear query cache to prevent stale data from previous user
       queryClient.clear();
+      clearSignedUrlCache();
       
       await supabase.auth.signOut();
     } finally {

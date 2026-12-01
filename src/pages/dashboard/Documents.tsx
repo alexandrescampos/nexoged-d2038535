@@ -488,16 +488,17 @@ export default function DocumentsPage() {
       let downloadName = fileName || doc.file_name || doc.title || "documento";
 
       if (isPdf && signatures.length > 0) {
+        // Lê o arquivo uma única vez; se o carimbo falhar, reaproveita os mesmos bytes.
+        const buf = await res.arrayBuffer();
         try {
-          const buf = await res.arrayBuffer();
           const { stampSignedPdf } = await import("@/lib/pdfSignedStamp");
-          const stamped = await stampSignedPdf(buf, signatures, doc.title || downloadName);
+          const stamped = await stampSignedPdf(buf.slice(0), signatures, doc.title || downloadName);
           blob = new Blob([stamped as BlobPart], { type: "application/pdf" });
           const base = downloadName.replace(/\.pdf$/i, "");
           downloadName = `${base}-assinado.pdf`;
         } catch (stampErr) {
           console.error("Falha ao carimbar PDF assinado, baixando original:", stampErr);
-          blob = await (await fetch(url)).blob();
+          blob = new Blob([buf], { type: "application/pdf" });
         }
       } else {
         blob = await res.blob();

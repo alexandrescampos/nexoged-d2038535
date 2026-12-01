@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { Document, Folder, Sector } from "@/types/ged";
+import { getCachedSignedUrl, IMMUTABLE_CACHE_CONTROL } from "@/lib/storageCache";
 
 export const gedRepository = {
   // Documentos
@@ -366,7 +367,10 @@ export const gedRepository = {
     
     const { error: uploadError } = await supabase.storage
       .from("ged_files")
-      .upload(filePath, file);
+      .upload(filePath, file, {
+        cacheControl: IMMUTABLE_CACHE_CONTROL,
+        contentType: file.type || undefined,
+      });
 
     if (uploadError) throw uploadError;
 
@@ -384,7 +388,7 @@ export const gedRepository = {
         file_name: file.name,
         file_size: file.size,
         mime_type: file.type,
-        created_by: (await supabase.auth.getUser()).data.user?.id
+        created_by: (await supabase.auth.getSession()).data.session?.user.id
       }])
       .select()
       .single();
@@ -398,10 +402,8 @@ export const gedRepository = {
       updated_at: new Date().toISOString(),
     }).eq("id", documentId);
 
-    // Trigger backend processing
-    supabase.functions.invoke('process-document', {
-      body: { documentId, versionNumber }
-    }).catch(err => console.error("Erro no processamento backend:", err));
+    // A compressão de imagens já é feita no navegador antes do upload (documentProcessor);
+    // a antiga chamada à edge function process-document (baixar + recomprimir + regravar) foi removida.
 
     // Enfileira OCR e dispara o processamento assíncrono
     try {
@@ -508,7 +510,9 @@ export const gedRepository = {
   },
 
   async getDownloadUrl(documentId: string) {
-    const { data: { user } } = await supabase.auth.getUser();
+    // getSession lê a sessão local (sem ida ao servidor de autenticação, como fazia o getUser).
+    const { data: { session } } = await supabase.auth.getSession();
+    const user = session?.user;
     const { data: doc } = await supabase.from("ged_documents").select("organization_id").eq("id", documentId).single();
     if (user && doc) {
       await this.logAction(doc.organization_id, "viewed", documentId);
@@ -527,11 +531,8 @@ export const gedRepository = {
       throw new Error("Este documento não possui arquivo anexado.");
     }
 
-    const { data, error } = await supabase.storage
-      .from("ged_files")
-      .createSignedUrl(version.file_path, 3600); 
-
-    if (error) throw error;
-    return { url: data.signedUrl, fileName: version.file_name };
+    // Mesmo link enquanto válido: reabrir o documento usa o cache do navegador.
+    const url = await getCachedSignedUrl(version.file_path);
+    return { url, fileName: version.file_name };
   }
 };

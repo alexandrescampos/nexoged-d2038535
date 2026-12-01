@@ -1,4 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
+import { documentProcessor } from "@/lib/documentProcessor";
+import { getCachedSignedUrl, IMMUTABLE_CACHE_CONTROL } from "@/lib/storageCache";
 
 export type VersionStatus = "RASCUNHO" | "EM_REVISAO" | "APROVADA" | "ASSINADA" | "ARQUIVADA" | "CANCELADA";
 
@@ -56,7 +58,9 @@ export const documentVersionRepository = {
     file: File;
     title?: string;
   }): Promise<DocumentVersion> {
-    const { documentId, bumpType, changeDescription, file, title } = params;
+    const { documentId, bumpType, changeDescription, title } = params;
+    // Mesma otimização do primeiro upload (antes as novas versões subiam sem compressão).
+    const file = (await documentProcessor.optimizeDocument(params.file)) as File;
 
     const { data: doc, error: docErr } = await supabase
       .from("ged_documents")
@@ -68,6 +72,7 @@ export const documentVersionRepository = {
     const path = `${doc.organization_id}/${documentId}/${Date.now()}_${file.name}`;
     const { error: upErr } = await supabase.storage.from("ged_files").upload(path, file, {
       contentType: file.type,
+      cacheControl: IMMUTABLE_CACHE_CONTROL,
       upsert: false,
     });
     if (upErr) throw upErr;
@@ -108,9 +113,7 @@ export const documentVersionRepository = {
   },
 
   async getDownloadUrl(filePath: string): Promise<string> {
-    const { data, error } = await supabase.storage.from("ged_files").createSignedUrl(filePath, 3600);
-    if (error) throw error;
-    return data.signedUrl;
+    return getCachedSignedUrl(filePath);
   },
 
   async getVersionText(versionId: string): Promise<string> {

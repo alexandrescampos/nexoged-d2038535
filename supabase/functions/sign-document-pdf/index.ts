@@ -288,7 +288,7 @@ Deno.serve(async (req) => {
         const path = `${doc.organization_id}/${documentId}/${Date.now()}_${newFileName}`;
         const { error: upErr } = await userClient.storage
           .from("ged_files")
-          .upload(path, signedBytes, { contentType: "application/pdf", upsert: false });
+          .upload(path, signedBytes, { contentType: "application/pdf", cacheControl: "31536000", upsert: false });
         if (upErr) throw new Error("falha_upload");
 
         const { data: newVersion, error: verErr } = await userClient.rpc("create_document_version", {

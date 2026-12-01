@@ -41,6 +41,19 @@ async function isCronCall(req: Request): Promise<boolean> {
   return safeEqual(provided, data);
 }
 
+/** Reserva atômica dos itens pendentes do documento na fila. true = esta chamada processa. */
+async function claimQueueItem(supa: any, documentId: string): Promise<boolean> {
+  const { data, error } = await supa.from("documento_ocr_fila")
+    .update({ status: "processando", iniciado_em: new Date().toISOString(), updated_at: new Date().toISOString() })
+    .eq("documento_id", documentId).eq("status", "pendente")
+    .select("id");
+  if (error) {
+    console.error("claimQueueItem:", error.code);
+    return false;
+  }
+  return (data?.length ?? 0) > 0;
+}
+
 /** Chamada de usuário: JWT válido e documento visível para ele pela RLS. */
 async function callerCanSeeDocument(req: Request, documentId: string): Promise<boolean> {
   const auth = req.headers.get("Authorization") ?? "";
@@ -419,9 +432,8 @@ Deno.serve(async (req) => {
         .limit(3);
       const results = [];
       for (const it of items || []) {
-        await supa.from("documento_ocr_fila")
-          .update({ status: "processando", iniciado_em: new Date().toISOString() })
-          .eq("documento_id", it.documento_id).eq("status", "pendente");
+        // Só processa se esta chamada conseguiu "reservar" o item (evita OCR duplicado).
+        if (!(await claimQueueItem(supa, it.documento_id))) continue;
         results.push(await processDocument(it.documento_id, it.versao_id));
       }
       return new Response(JSON.stringify({ processed: results.length, results }), {
@@ -440,6 +452,22 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: "Documento não encontrado." }), {
         status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
+    }
+
+    // Custo: o upload enfileira o OCR e também chama esta função na hora. Se o cron (ou outra
+    // chamada) já reservou o item, não baixa o arquivo nem chama a IA de novo.
+    {
+      const supa = admin();
+      const claimed = await claimQueueItem(supa, documentId);
+      if (!claimed) {
+        const { data: busy } = await supa.from("documento_ocr_fila").select("id")
+          .eq("documento_id", documentId).in("status", ["processando", "processado"]).limit(1);
+        if (busy && busy.length > 0) {
+          return new Response(JSON.stringify({ ok: true, skipped: "ja_processado_ou_em_andamento" }), {
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+      }
     }
 
     const result = await processDocument(documentId, versionId || null);
