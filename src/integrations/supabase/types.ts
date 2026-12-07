@@ -23,6 +23,7 @@ export type Database = {
           is_required: boolean | null
           list_id: string | null
           name: string
+          organization_id: string
           updated_at: string
           user_id: string
         }
@@ -35,6 +36,7 @@ export type Database = {
           is_required?: boolean | null
           list_id?: string | null
           name: string
+          organization_id?: string
           updated_at?: string
           user_id?: string
         }
@@ -46,6 +48,7 @@ export type Database = {
           is_required?: boolean | null
           list_id?: string | null
           name?: string
+          organization_id?: string
           updated_at?: string
           user_id?: string
         }
@@ -55,6 +58,27 @@ export type Database = {
             columns: ["list_id"]
             isOneToOne: false
             referencedRelation: "lists"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "custom_fields_list_same_organization"
+            columns: ["list_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "lists"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "custom_fields_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organization_usage"
+            referencedColumns: ["organization_id"]
+          },
+          {
+            foreignKeyName: "custom_fields_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
             referencedColumns: ["id"]
           },
         ]
@@ -1629,6 +1653,7 @@ export type Database = {
           created_at: string
           id: string
           name: string
+          organization_id: string
           updated_at: string
           user_id: string
         }
@@ -1637,6 +1662,7 @@ export type Database = {
           created_at?: string
           id?: string
           name: string
+          organization_id?: string
           updated_at?: string
           user_id?: string
         }
@@ -1644,10 +1670,26 @@ export type Database = {
           created_at?: string
           id?: string
           name?: string
+          organization_id?: string
           updated_at?: string
           user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "lists_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organization_usage"
+            referencedColumns: ["organization_id"]
+          },
+          {
+            foreignKeyName: "lists_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       organization_api_keys: {
         Row: {

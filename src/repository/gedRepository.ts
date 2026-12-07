@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { Document, Folder, Sector } from "@/types/ged";
+import { visibleDocumentTypeFields } from "@/utils/document-type-fields";
 import { getCachedSignedUrl, IMMUTABLE_CACHE_CONTROL } from "@/lib/storageCache";
 
 export const gedRepository = {
@@ -167,7 +168,7 @@ export const gedRepository = {
         has_signatures: signatures.length > 0,
         document_type_data: doc.document_type_data ? {
           ...doc.document_type_data,
-          associated_fields: (doc.document_type_data as any).associated_fields?.map((af: any) => af.custom_field)
+          associated_fields: visibleDocumentTypeFields(doc.document_type_data.associated_fields)
         } : null
       };
     });

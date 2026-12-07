@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -48,6 +49,7 @@ const FIELD_TYPES = [
 ];
 
 export default function CustomFieldsPage() {
+  const { organization } = useAuth();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [formData, setFormData] = useState({
     name: "",
@@ -59,11 +61,14 @@ export default function CustomFieldsPage() {
   const queryClient = useQueryClient();
 
   const { data: customFields, isLoading: isFieldsLoading } = useQuery({
-    queryKey: ["custom_fields"],
+    queryKey: ["custom_fields", organization?.id],
+    enabled: !!organization?.id,
     queryFn: async () => {
+      if (!organization) throw new Error("Organização indisponível");
       const { data, error } = await supabase
         .from("custom_fields")
-        .select(`*, lists(name)`)
+        .select("id, name, description, field_type, list_id, is_required, user_id, organization_id, lists!custom_fields_list_id_fkey(name)")
+        .eq("organization_id", organization.id)
         .order("name");
       if (error) throw error;
       return data;
@@ -71,9 +76,11 @@ export default function CustomFieldsPage() {
   });
 
   const { data: lists } = useQuery({
-    queryKey: ["lists"],
+    queryKey: ["lists", organization?.id],
+    enabled: !!organization?.id,
     queryFn: async () => {
-      const { data, error } = await supabase.from("lists").select("*").order("name");
+      if (!organization) throw new Error("Organização indisponível");
+      const { data, error } = await supabase.from("lists").select("id, name, list_items(id, list_id, value, created_at)").eq("organization_id", organization.id).order("name");
       if (error) throw error;
       return data;
     },
@@ -98,6 +105,7 @@ export default function CustomFieldsPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["custom_fields"] });
+      queryClient.invalidateQueries({ queryKey: ["custom-fields"] });
       setFormData({ name: "", description: "", field_type: "text", list_id: "" });
       setIsDialogOpen(false);
       toast.success("Campo adicional criado com sucesso!");
@@ -114,6 +122,7 @@ export default function CustomFieldsPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["custom_fields"] });
+      queryClient.invalidateQueries({ queryKey: ["custom-fields"] });
       toast.success("Campo excluído com sucesso!");
     },
   });

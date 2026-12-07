@@ -1,0 +1,3 @@
+- [x] Corrigir campos e listas para acesso por organização, preservando o isolamento entre empresas.
+- [x] Evitar a página em branco quando uma associação não estiver disponível, incluindo consultas de documentos.
+- [x] Validar testes de isolamento (19) e telas com a sessão de Alan; testes de regressão (10) passaram.

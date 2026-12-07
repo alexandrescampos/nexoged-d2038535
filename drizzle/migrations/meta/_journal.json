@@ -22,6 +22,13 @@
       "when": 1796159528795,
       "tag": "0002_otimiza_fila_ocr",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796682268690,
+      "tag": "0003_document_settings_org_scope",
+      "breakpoints": true
     }
   ]
 }

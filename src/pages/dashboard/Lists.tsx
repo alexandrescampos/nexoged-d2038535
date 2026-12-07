@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -24,6 +25,7 @@ import { Plus, Trash2, List as ListIcon, X } from "lucide-react";
 import { toast } from "sonner";
 
 export default function ListsPage() {
+  const { organization } = useAuth();
   const [isListDialogOpen, setIsListDialogOpen] = useState(false);
   const [newListName, setNewListName] = useState("");
   const [selectedList, setSelectedList] = useState<any>(null);
@@ -31,11 +33,14 @@ export default function ListsPage() {
   const queryClient = useQueryClient();
 
   const { data: lists, isLoading } = useQuery({
-    queryKey: ["lists"],
+    queryKey: ["lists", organization?.id],
+    enabled: !!organization?.id,
     queryFn: async () => {
+      if (!organization) throw new Error("Organização indisponível");
       const { data, error } = await supabase
         .from("lists")
-        .select(`*, list_items(*)`)
+        .select("id, name, list_items(id, list_id, value, created_at)")
+        .eq("organization_id", organization.id)
         .order("name");
       if (error) throw error;
       return data;

@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { DocumentType, CustomField } from "@/types/ged";
+import { visibleDocumentTypeFields } from "@/utils/document-type-fields";
 
 export const gedSettingsRepository = {
   async getDocumentTypes(organizationId: string) {
@@ -13,16 +14,15 @@ export const gedSettingsRepository = {
     
     return (data || []).map((type: any) => ({
       ...type,
-      associated_fields: (type.associated_fields || []).map((af: any) => af.custom_field)
+      associated_fields: visibleDocumentTypeFields<CustomField>(type.associated_fields)
     })) as DocumentType[];
   },
 
   async getCustomFields(organizationId: string) {
-    const { data: { user } } = await supabase.auth.getUser();
     const { data, error } = await supabase
       .from("custom_fields")
       .select("*")
-      .eq("user_id", user?.id)
+      .eq("organization_id", organizationId)
       .order("name", { ascending: true });
 
     if (error) throw error;
