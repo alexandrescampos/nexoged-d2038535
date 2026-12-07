@@ -13,6 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Loader2, FileText, ArrowLeft, MailCheck } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { TermsDialog } from "@/components/TermsDialog";
+import { getRecoveryDestination, hasRecoveryCredentials } from "@/utils/auth-recovery";
 
 const loginSchema = z.object({
   email: z.string().email("Email inválido"),
@@ -39,6 +40,15 @@ export default function Auth() {
   const { data: systemSettings, isLoading: settingsLoading } = useSystemSettings();
   const navigate = useNavigate();
   const { toast } = useToast();
+
+  // Alguns links podem retornar à raiz ou ao login quando nenhum destino foi
+  // informado no envio. Encaminha o token sem descartá-lo nesses casos.
+  useEffect(() => {
+    const { search, hash } = window.location;
+    if (!hasRecoveryCredentials(search, hash)) return;
+
+    navigate(getRecoveryDestination(search, hash), { replace: true });
+  }, [navigate]);
   
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
