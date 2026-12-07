@@ -3254,6 +3254,27 @@ export type Database = {
         }
         Returns: undefined
       }
+      ged_document_in_scope: {
+        Args: { p_document_id: string }
+        Returns: boolean
+      }
+      ged_my_structure_scopes: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          herda_permissoes: boolean
+          referencia_id: string
+          tipo_escopo: string
+        }[]
+      }
+      ged_structure_in_scope: {
+        Args: {
+          p_id: string
+          p_kind: string
+          p_navigation?: boolean
+          p_org: string
+        }
+        Returns: boolean
+      }
       get_org_gdrive_status: { Args: { p_org_id: string }; Returns: Json }
       get_org_max_users: { Args: { _org_id: string }; Returns: number }
       get_org_user_count: { Args: { _org_id: string }; Returns: number }

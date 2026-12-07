@@ -151,12 +151,14 @@ export const accessControlRepository = {
   async getEffectivePermissions(userId: string, organizationId: string) {
     // This would call a complex RPC or logic to find all permissions through profiles and scopes
     // For now, we'll fetch profiles and their permissions
-    const { data: profiles } = await supabase
+    const { data: profiles, error: profileError } = await supabase
       .from("usuario_perfil")
       .select(`
         perfil (
           perfil_id,
           perfil_nome,
+          ativo,
+          organization_id,
           perfil_permissao (
             permissao (
               perm_codigo,
@@ -165,16 +167,37 @@ export const accessControlRepository = {
           )
         )
       `)
-      .eq("usuario_id", userId);
+      .eq("usuario_id", userId)
+      .eq("organization_id", organizationId);
+    if (profileError) throw profileError;
 
-    const { data: scopes } = await supabase
+    const { data: scopes, error: scopeError } = await supabase
       .from("usuario_escopo")
       .select("*")
-      .eq("usuario_id", userId);
+      .eq("usuario_id", userId)
+      .eq("organization_id", organizationId);
+    if (scopeError) throw scopeError;
+
+    const activeProfiles = (profiles ?? []).flatMap(row =>
+      row.perfil?.ativo && row.perfil.organization_id === organizationId ? [row.perfil] : []
+    );
+    if (scopes?.length) return { profiles: activeProfiles, scopes };
+    if (!activeProfiles.length) return { profiles: [], scopes: [] };
+    const { data: profileScopes, error: profileScopeError } = await supabase
+      .from("perfil_escopo")
+      .select("id, tipo_escopo, referencia_id")
+      .in("perfil_id", activeProfiles.map(profile => profile.perfil_id))
+      .eq("organization_id", organizationId);
+    if (profileScopeError) throw profileScopeError;
 
     return {
-      profiles: profiles?.map(p => p.perfil) || [],
-      scopes: scopes || []
+      profiles: activeProfiles,
+      scopes: (profileScopes ?? []).map(scope => ({
+        escopo_id: scope.id,
+        tipo_escopo: scope.tipo_escopo,
+        escopo_referencia_id: scope.referencia_id,
+        herda_permissoes: true,
+      })),
     };
   },
 

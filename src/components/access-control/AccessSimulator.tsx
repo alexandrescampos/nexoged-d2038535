@@ -141,7 +141,7 @@ export function AccessSimulator() {
                         <span className="text-[10px] text-blue-600 font-bold">{s.herda_permissoes ? 'COM HERANÇA' : 'NÍVEL ÚNICO'}</span>
                       </div>
                     ))}
-                    {effectivePerms?.scopes?.length === 0 && <p className="text-xs italic text-muted-foreground">Acesso restrito apenas a documentos próprios.</p>}
+                    {effectivePerms?.scopes?.length === 0 && <p className="text-xs italic text-muted-foreground">Nenhuma restrição de estrutura cadastrada.</p>}
                   </div>
                 </div>
               </div>
@@ -166,7 +166,7 @@ export function AccessSimulator() {
                       <div className="flex items-center gap-2 text-xs">
                         <CheckCircle2 className="h-3 w-3 text-green-500" /> 
                         <span className="font-semibold">Pastas de Documentos:</span> 
-                        <span className="text-muted-foreground italic">Acesso Total (Exceto Restritas)</span>
+                        <span className="text-muted-foreground italic">{effectivePerms?.scopes?.length ? "Limitadas aos escopos cadastrados" : "Conforme as permissões existentes"}</span>
                       </div>
                    </div>
                 </div>
@@ -175,7 +175,9 @@ export function AccessSimulator() {
               <div className="p-4 bg-amber-50 border border-amber-100 rounded-xl">
                  <h4 className="text-xs font-bold text-amber-800 flex items-center gap-2 mb-2"><ShieldAlert className="h-3 w-3" /> Resumo de Segurança</h4>
                  <p className="text-[10px] text-amber-700 leading-relaxed">
-                   Este usuário pode visualizar todos os documentos **PÚBLICOS** e **INTERNOS** da organização. Documentos **RESTRITOS** ou **SIGILOSOS** só serão visíveis se o usuário for o proprietário ou estiver na lista explícita de autorização. O acesso às pastas restritas segue a lista de permissão individual por pasta.
+                   {effectivePerms?.scopes?.length
+                     ? "O acesso fica limitado aos escopos cadastrados e à herança indicada, além das permissões e do sigilo de cada documento. Restrições individuais prevalecem sobre as dos perfis."
+                     : "Sem restrição de estrutura cadastrada, permanecem as permissões existentes de documentos e sigilo. O nome do perfil, sozinho, não restringe departamentos ou pastas."}
                  </p>
               </div>
             </div>

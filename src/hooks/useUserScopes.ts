@@ -11,7 +11,7 @@ export interface UserScopes {
 
 /**
  * Busca todos os escopos (departamentos / setores / pastas) que o usuário pode acessar
- * por meio dos seus perfis ativos (usuario_perfil → perfil → perfil_escopo).
+ * usando a mesma resolução do servidor (escopos individuais prevalecem sobre perfis).
  *
  * - Super Admins e Org Admins têm acesso irrestrito (unrestricted: true).
  * - Usuários comuns só veem o que foi explicitamente concedido em algum dos seus perfis.
@@ -31,15 +31,18 @@ export function useUserScopes() {
       const { data: perfis, error: errPerfis } = await supabase
         .from("usuario_perfil")
         .select("perfil_id, perfil:perfil_id(ativo, organization_id)")
-        .eq("usuario_id", user!.id);
+        .eq("usuario_id", user?.id ?? "");
 
       if (errPerfis) throw errPerfis;
 
       const activePerfilIds = (perfis || [])
-        .filter((p: any) => p.perfil?.ativo && p.perfil?.organization_id === organization!.id)
+        .filter((p: any) => p.perfil?.ativo && p.perfil?.organization_id === organization?.id)
         .map((p: any) => p.perfil_id);
 
-      if (activePerfilIds.length === 0) {
+      const { data: escopos, error: errEsc } = await supabase.rpc("ged_my_structure_scopes");
+      if (errEsc) throw errEsc;
+
+      if (activePerfilIds.length === 0 && !escopos?.length) {
         return {
           unrestricted: false,
           departmentIds: new Set<string>(),
@@ -47,14 +50,6 @@ export function useUserScopes() {
           folderIds: new Set<string>(),
         };
       }
-
-      const { data: escopos, error: errEsc } = await supabase
-        .from("perfil_escopo")
-        .select("tipo_escopo, referencia_id")
-        .in("perfil_id", activePerfilIds)
-        .eq("organization_id", organization!.id);
-
-      if (errEsc) throw errEsc;
 
       const departmentIds = new Set<string>();
       const sectorIds = new Set<string>();

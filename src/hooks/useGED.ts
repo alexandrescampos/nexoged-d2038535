@@ -43,8 +43,8 @@ export function useGED(folderId: string | null = null, filterFavorites: boolean 
 
   // Pastas
   const { data: folders = [], isLoading: isLoadingFolders } = useQuery({
-    queryKey: ["ged-folders", organization?.id, folderId],
-    queryFn: () => gedRepository.getFolders(organization!.id, folderId),
+    queryKey: ["ged-folders", organization?.id, profile?.id, folderId],
+    queryFn: () => gedRepository.getFolders(organization?.id ?? "", folderId),
     enabled: !!organization?.id,
   });
 

@@ -11,8 +11,10 @@ import { UsuarioEscopo, TipoEscopo } from "@/types/ged";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { useQueryClient } from "@tanstack/react-query";
 
 export function UserScopeManager() {
+  const queryClient = useQueryClient();
   const { organization } = useAuth();
   const [users, setUsers] = useState<any[]>([]);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
@@ -102,6 +104,7 @@ export function UserScopeManager() {
       });
       loadUserScopes(selectedUserId);
       setNewScopeRefId("");
+      queryClient.invalidateQueries();
       toast.success("Escopo adicionado com sucesso!");
     } catch (error) {
       toast.error("Erro ao adicionar escopo.");
@@ -114,6 +117,7 @@ export function UserScopeManager() {
     try {
       await accessControlRepository.removeUserScope(id);
       setUserScopes(prev => prev.filter(s => s.escopo_id !== id));
+      queryClient.invalidateQueries();
       toast.success("Escopo removido.");
     } catch (error) {
       toast.error("Erro ao remover escopo.");

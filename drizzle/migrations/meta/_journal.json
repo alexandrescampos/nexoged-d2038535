@@ -29,6 +29,20 @@
       "when": 1796682268690,
       "tag": "0003_document_settings_org_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796683244044,
+      "tag": "0004_ged_structure_scope",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796683331788,
+      "tag": "0005_ged_scope_direct_actions",
+      "breakpoints": true
     }
   ]
 }

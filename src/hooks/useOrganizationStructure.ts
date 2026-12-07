@@ -6,25 +6,25 @@ import { Department, Sector, Folder } from "@/types/ged";
 import { supabase } from "@/integrations/supabase/client";
 
 export function useOrganizationStructure() {
-  const { organization } = useAuth();
+  const { organization, user } = useAuth();
   const queryClient = useQueryClient();
 
   // Queries
   const { data: departments = [], isLoading: isLoadingDepts } = useQuery<Department[]>({
-    queryKey: ["departments", organization?.id],
-    queryFn: () => orgStructureRepository.getDepartments(organization!.id),
+    queryKey: ["departments", organization?.id, user?.id],
+    queryFn: () => orgStructureRepository.getDepartments(organization?.id ?? ""),
     enabled: !!organization?.id,
   });
 
   const { data: sectors = [], isLoading: isLoadingSectors } = useQuery<Sector[]>({
-    queryKey: ["sectors", organization?.id],
-    queryFn: () => orgStructureRepository.getSectors(organization!.id),
+    queryKey: ["sectors", organization?.id, user?.id],
+    queryFn: () => orgStructureRepository.getSectors(organization?.id ?? ""),
     enabled: !!organization?.id,
   });
 
   const { data: folders = [], isLoading: isLoadingFolders } = useQuery<Folder[]>({
-    queryKey: ["folders-all", organization?.id],
-    queryFn: () => orgStructureRepository.getFolders(organization!.id),
+    queryKey: ["folders-all", organization?.id, user?.id],
+    queryFn: () => orgStructureRepository.getFolders(organization?.id ?? ""),
     enabled: !!organization?.id,
   });
 

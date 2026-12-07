@@ -297,7 +297,7 @@ export default function DocumentsPage() {
   const { organization, user, isSuperAdmin, isOrgAdmin } = useAuth();
   
   const { data: allOrganizationFolders = [] } = useQuery({
-    queryKey: ["ged-folders-all", organization?.id],
+    queryKey: ["ged-folders-all", organization?.id, user?.id],
     queryFn: () => organization?.id ? gedRepository.getAllFolders(organization.id) : Promise.resolve([]),
     enabled: !!organization?.id,
   });
@@ -340,7 +340,7 @@ export default function DocumentsPage() {
   const { sortedItems: sortedDocuments, sortField, sortDirection, handleSort } = useTableSort(enrichedDocuments);
 
   const { data: totalDocuments = 0 } = useQuery({
-    queryKey: ["ged-documents-total", organization?.id],
+    queryKey: ["ged-documents-total", organization?.id, user?.id],
     queryFn: async () => {
       const { count, error } = await supabase
         .from("ged_documents")
@@ -355,7 +355,7 @@ export default function DocumentsPage() {
 
   // Tags disponíveis na organização para uso no filtro
   const { data: availableTags = [] } = useQuery({
-    queryKey: ["ged-tags", organization?.id],
+    queryKey: ["ged-tags", organization?.id, user?.id],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("ged_documents")
