@@ -67,11 +67,23 @@ Deno.serve(async (req) => {
       return json({ error: t.message, code: (error as { code?: string }).code ?? "" }, t.status);
     }
 
-    const { error: profileError } = await admin
+    // A nova senha inicia um novo prazo de validade, independentemente da opção
+    // de troca no próximo login. Manter a data antiga reativava a exigência por expiração.
+    const { data: updatedProfile, error: profileError } = await admin
       .from("profiles")
-      .update({ must_reset_password: mustResetOnLogin })
-      .eq("id", userId);
-    if (profileError) console.error("reset-org-user-password profile:", profileError.code);
+      .update({
+        must_reset_password: mustResetOnLogin,
+        password_updated_at: new Date().toISOString(),
+      })
+      .eq("id", userId)
+      .select("must_reset_password, password_updated_at")
+      .single();
+    if (profileError || !updatedProfile || updatedProfile.must_reset_password !== mustResetOnLogin) {
+      console.error("reset-org-user-password profile:", profileError?.code ?? "profile_not_updated");
+      return json({
+        error: "A senha foi alterada, mas não foi possível salvar a opção de troca no próximo login. Repita a redefinição para concluir.",
+      }, 500);
+    }
 
     await admin.from("user_audit_log").insert({
       organization_id: caller.isSuperAdmin ? null : caller.orgId,
